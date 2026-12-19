@@ -39,18 +39,23 @@ jobs:
           pnpm install --frozen-lockfile
 
       - name: Sync latest xzitpocket APK & download link
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p data
           RELEASES=""
           for i in 1 2 3 4 5; do
-            RELEASES=$(curl -sf "https://api.github.com/repos/lose2me/xzitpocket/releases?per_page=30" || true)
-            if [ -n "$RELEASES" ] && echo "$RELEASES" | python3 -c "import json,sys; json.load(sys.stdin)" 2>/dev/null; then
+            RELEASES=$(curl -sf -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/lose2me/xzitpocket/releases?per_page=30" || true)
+            if [ -n "$RELEASES" ] && echo "$RELEASES" | python3 -c "import json,sys; d=json.load(sys.stdin); assert isinstance(d,list) and len(d)>0" 2>/dev/null; then
               break
             fi
             RELEASES=""
             sleep $((i*5))
           done
-          [ -z "$RELEASES" ] && RELEASES="[]"
+          if [ -z "$RELEASES" ]; then
+            echo "[xzitpocket] failed to fetch releases from GitHub API, aborting" >&2
+            exit 1
+          fi
           echo "$RELEASES" > data/releases.json
           APK_VERSION=$(echo "$RELEASES" | python3 -c "
           import json,sys
@@ -116,6 +121,8 @@ jobs:
           coscmd upload -rs -f src/.vuepress/dist/ / --delete
 
       - name: Sync xzitpocket data
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p data/images
           git clone --bare https://github.com/lose2me/xzitpocket.git /tmp/xzitpocket-bare 2>/dev/null && \
@@ -133,7 +140,7 @@ jobs:
           json.dump(entries, open('data/commits.json', 'w'), ensure_ascii=False)
           " || echo '[]' > data/commits.json
           rm -rf /tmp/xzitpocket-bare 2>/dev/null || true
-          curl -sf -H "Accept: application/vnd.github.html" "https://api.github.com/repos/lose2me/xzitpocket/readme" -o data/readme.html || echo "" > data/readme.html
+          curl -sf -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github.html" "https://api.github.com/repos/lose2me/xzitpocket/readme" -o data/readme.html || echo "" > data/readme.html
           if [ -s data/readme.html ]; then
             grep -oE 'https://(github\.com|raw\.githubusercontent\.com)/lose2me/xzitpocket/[^"]+' data/readme.html | \
               grep -iE '\.(png|jpg|jpeg|gif|svg|webp)' | sort -u | while read url; do
